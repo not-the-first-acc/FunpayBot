@@ -5,7 +5,6 @@ import tempfile
 
 log = logging.getLogger(__name__)
 
-
 class WaydroidQRApprover:
     """Управляет профилями сессий Riot Mobile в Android-контейнере и подтверждает вход по QR."""
 
@@ -70,7 +69,7 @@ class WaydroidQRApprover:
                 raise RuntimeError(f"Не удалось сохранить профиль #{account_id}: {err.decode(errors='ignore')}")
 
     async def _switch_profile(self, account_id: int) -> None:
-        """Подменяет папку данных Riot Mobile на сохранённую сессию account_id с сохранением UID."""
+        """Подменяет папку данных Riot Mobile на сохранённую сессию account_id с восстановлением прав."""
         profile_path = f"{self.PROFILES_DIR}/acc_{account_id}"
         check_rc, _, _ = await self._run("adb", "-s", self.target, "shell", f"[ -d {profile_path} ]")
         if check_rc != 0:
@@ -84,7 +83,8 @@ class WaydroidQRApprover:
             f"OWNER=$(stat -c '%u:%g' {self.DATA_DIR}) && "
             f"find {self.DATA_DIR} -mindepth 1 -delete && "
             f"cp -a {profile_path}/. {self.DATA_DIR}/ && "
-            f"chown -R $OWNER {self.DATA_DIR}"
+            f"chown -R $OWNER {self.DATA_DIR} && "
+            f"restorecon -R {self.DATA_DIR}"
         )
         rc, _, err = await self._run("adb", "-s", self.target, "shell", cmd)
         if rc != 0:
@@ -99,23 +99,31 @@ class WaydroidQRApprover:
 
             ffmpeg_proc = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-loglevel", "error", "-loop", "1", "-re",
-                "-i", qr_path, "-f", "v4l2", "-vcodec", "rawvideo",
-                "-pix_fmt", "yuv420p", self.video_device,
+                "-i", qr_path, "-vf", "scale=640:480", "-f", "v4l2",
+                "-vcodec", "rawvideo", "-pix_fmt", "yuv420p", self.video_device,
                 stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
             )
 
             try:
+                await asyncio.sleep(0.5)
+                if ffmpeg_proc.returncode is not None:
+                    _, ff_err = await ffmpeg_proc.communicate()
+                    raise RuntimeError(f"FFmpeg не смог открыть {self.video_device}: {ff_err.decode(errors='ignore')}")
+
                 await self._ensure_adb_root()
                 if account_id is not None:
                     await self._switch_profile(account_id)
 
                 await self._run("adb", "-s", self.target, "shell", "input", "keyevent", "KEYCODE_WAKEUP")
+                await self._run("adb", "-s", self.target, "shell", "input", "keyevent", "KEYCODE_HOME")
+                await asyncio.sleep(0.5)
+
                 await self._run(
                     "adb", "-s", self.target, "shell", "monkey",
                     "-p", self.RIOT_PACKAGE, "-c", "android.intent.category.LAUNCHER", "1",
                 )
-                await asyncio.sleep(7.0)
+                await asyncio.sleep(10.0)
 
                 # Закрываем всплывающее окно Google Play Services (кнопка OK)
                 await self._run(
