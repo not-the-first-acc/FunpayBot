@@ -7,7 +7,7 @@ log = logging.getLogger(__name__)
 
 
 class WaydroidQRApprover:
-    """Управляет профилями сессий Riot Mobile в Waydroid и подтверждает вход по QR."""
+    """Управляет профилями сессий Riot Mobile в Android-контейнере и подтверждает вход по QR."""
 
     RIOT_PACKAGE = "com.riotgames.mobile.leagueclient"
     DATA_DIR = f"/data/data/{RIOT_PACKAGE}"
@@ -15,14 +15,14 @@ class WaydroidQRApprover:
 
     def __init__(
         self,
-        waydroid_ip: str = "192.168.240.112",
+        waydroid_ip: str = "android",
         video_device: str = "/dev/video0",
         tap_profile: tuple[int, int] = (970, 2100),
         tap_scan: tuple[int, int] = (980, 140),
         tap_confirm: tuple[int, int] = (540, 1550),
         scan_wait_seconds: float = 4.0,
     ) -> None:
-        self.target = f"{waydroid_ip}:5555"
+        self.target = f"{waydroid_ip}:5555" if ":" not in waydroid_ip else waydroid_ip
         self.video_device = video_device
         self.tap_profile = tap_profile
         self.tap_scan = tap_scan
@@ -30,15 +30,24 @@ class WaydroidQRApprover:
         self.scan_wait_seconds = scan_wait_seconds
         self._lock = asyncio.Lock()
 
-    async def _run(self, *cmd: str) -> tuple[int, bytes, bytes]:
+    async def _run(self, *cmd: str, timeout: float = 15.0) -> tuple[int, bytes, bytes]:
         proc = await asyncio.create_subprocess_exec(
             *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
         )
-        stdout, stderr = await proc.communicate()
-        return proc.returncode, stdout, stderr
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+            return proc.returncode or 0, stdout, stderr
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.communicate()
+            raise RuntimeError(f"Таймаут выполнения команды: {' '.join(cmd)}")
 
     async def _ensure_adb_root(self) -> None:
-        await self._run("adb", "connect", self.target)
+        rc, out, err = await self._run("adb", "connect", self.target)
+        output = (out + err).decode(errors="ignore").lower()
+        if rc != 0 or ("connected" not in output and "already" not in output):
+            raise RuntimeError(f"Не удалось подключиться по ADB к {self.target}: {output.strip()}")
+
         await self._run("adb", "-s", self.target, "root")
         await asyncio.sleep(0.5)
         await self._run("adb", "connect", self.target)
@@ -51,7 +60,7 @@ class WaydroidQRApprover:
             profile_path = f"{self.PROFILES_DIR}/acc_{account_id}"
             cmd = (
                 f"mkdir -p {profile_path} && "
-                f"rm -rf {profile_path}/* && "
+                f"find {profile_path} -mindepth 1 -delete && "
                 f"cp -a {self.DATA_DIR}/. {profile_path}/"
             )
             rc, _, err = await self._run("adb", "-s", self.target, "shell", "sh", "-c", cmd)
@@ -65,14 +74,13 @@ class WaydroidQRApprover:
         if check_rc != 0:
             raise RuntimeError(
                 f"Профиль для аккаунта #{account_id} не найден. "
-                f"Войдите в него в Waydroid и выполните /save_qr_profile {account_id}"
+                f"Войдите в него в Android и выполните /save_qr_profile {account_id}"
             )
 
         await self._run("adb", "-s", self.target, "shell", "am", "force-stop", self.RIOT_PACKAGE)
-        # Узнаём владельца (UID:GID) папки приложения, чтобы Android не сбросил права после копирования
         cmd = (
             f"OWNER=$(stat -c '%u:%g' {self.DATA_DIR}) && "
-            f"rm -rf {self.DATA_DIR}/* && "
+            f"find {self.DATA_DIR} -mindepth 1 -delete && "
             f"cp -a {profile_path}/. {self.DATA_DIR}/ && "
             f"chown -R $OWNER {self.DATA_DIR}"
         )

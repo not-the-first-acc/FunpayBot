@@ -14,6 +14,7 @@ from bot.plugins.automation import AutomationPlugin
 from bot.plugins.valorant import ValorantPlugin
 from bot.price_dump import PriceDumpService
 from bot.telegram import build_router
+from bot.waydroid_qr import WaydroidQRApprover
 
 
 async def run() -> None:
@@ -24,10 +25,21 @@ async def run() -> None:
     _seed_app_settings(db, settings)
     adapter = FunPayAdapter(settings.funpay_golden_key, settings.funpay_poll_seconds,
                             settings.test_mode, settings.funpay_user_agent)
+    qr_approver = None
+    if settings.waydroid_enabled:
+        qr_approver = WaydroidQRApprover(
+            waydroid_ip=settings.waydroid_ip,
+            video_device=settings.waydroid_video_device,
+            tap_profile=(settings.waydroid_tap_profile_x, settings.waydroid_tap_profile_y),
+            tap_scan=(settings.waydroid_tap_scan_x, settings.waydroid_tap_scan_y),
+            tap_confirm=(settings.waydroid_tap_confirm_x, settings.waydroid_tap_confirm_y),
+            scan_wait_seconds=settings.waydroid_scan_wait_seconds,
+        )
     valorant = ValorantPlugin(db, settings.valorant_rental_hours * 3600,
                               lot_toggle=adapter.set_lot_active, deliver=adapter.send_order_message,
                               lot_price=adapter.set_lot_price, send_chat=adapter.send_message,
-                              download_image=adapter.download_chat_image)
+                              download_image=adapter.download_chat_image,
+                              qr_approver=qr_approver)
     valorant.provision(settings.valorant_account_count)
     manager = PluginManager()
     manager.register(valorant)
