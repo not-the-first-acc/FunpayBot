@@ -4,6 +4,7 @@ from typing import Any, Awaitable, Callable
 
 from bot.db import Database
 from bot.funpay import chat_url
+from bot.waydroid_qr import WaydroidQRApprover
 
 Notify = Callable[[str], Awaitable[None]]
 LotToggle = Callable[[str, bool], Awaitable[None]]
@@ -35,7 +36,8 @@ class ValorantPlugin:
                  lot_toggle: LotToggle | None = None, deliver: Deliver | None = None,
                  lot_price: LotPrice | None = None, send_chat: SendChat | None = None,
                  download_image: DownloadImage | None = None,
-                 send_qr_to_admin: SendQRToAdmin | None = None):
+                 send_qr_to_admin: SendQRToAdmin | None = None,
+                 qr_approver: WaydroidQRApprover | None = None):
         self.db = db
         self.rental_seconds = rental_seconds
         self.notify_admin = notify_admin or self._noop
@@ -46,10 +48,10 @@ class ValorantPlugin:
         self.send_chat = send_chat
         self.download_image = download_image
         self.send_qr_to_admin = send_qr_to_admin
-        # Optional Waydroid/Riot integration; default is to forward the QR to the admin.
-        self.qr_approver = None
+        self.qr_approver = qr_approver
         self._qr_lock = asyncio.Lock()
         self._tasks: dict[int, asyncio.Task] = {}
+
 
 
     async def _noop(self, text: str) -> None:
