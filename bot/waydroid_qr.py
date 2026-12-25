@@ -18,9 +18,9 @@ class WaydroidQRApprover:
         waydroid_ip: str = "android",
         video_device: str = "/dev/video0",
         tap_profile: tuple[int, int] = (970, 2100),
-        tap_scan: tuple[int, int] = (980, 140),
+        tap_scan: tuple[int, int] = (987, 174),
         tap_confirm: tuple[int, int] = (540, 1550),
-        scan_wait_seconds: float = 4.0,
+        scan_wait_seconds: float = 5.0,
         tap_ok: tuple[int, int] = (950, 1150),
     ) -> None:
         self.target = f"{waydroid_ip}:5555" if ":" not in waydroid_ip else waydroid_ip
@@ -115,28 +115,23 @@ class WaydroidQRApprover:
                     "adb", "-s", self.target, "shell", "monkey",
                     "-p", self.RIOT_PACKAGE, "-c", "android.intent.category.LAUNCHER", "1",
                 )
-                await asyncio.sleep(3.5)
+                await asyncio.sleep(7.0)
 
                 # Закрываем всплывающее окно Google Play Services (кнопка OK)
                 await self._run(
                     "adb", "-s", self.target, "shell", "input", "tap",
                     str(self.tap_ok[0]), str(self.tap_ok[1]),
                 )
-                await asyncio.sleep(1.0)
+                await asyncio.sleep(1.5)
 
-                # Переход на вкладку Профиль (если нужно) и нажатие на сканер QR
-                await self._run(
-                    "adb", "-s", self.target, "shell", "input", "tap",
-                    str(self.tap_profile[0]), str(self.tap_profile[1]),
-                )
-                await asyncio.sleep(1.0)
-
+                # Нажимаем на иконку QR-сканера в правом верхнем углу News Feed
                 await self._run(
                     "adb", "-s", self.target, "shell", "input", "tap",
                     str(self.tap_scan[0]), str(self.tap_scan[1]),
                 )
                 await asyncio.sleep(self.scan_wait_seconds)
 
+                # Нажимаем кнопку подтверждения входа («Разрешить / Approve»)
                 await self._run(
                     "adb", "-s", self.target, "shell", "input", "tap",
                     str(self.tap_confirm[0]), str(self.tap_confirm[1]),
