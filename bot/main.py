@@ -22,7 +22,8 @@ async def run() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     db = Database(settings.database_path)
     _seed_app_settings(db, settings)
-    adapter = FunPayAdapter(settings.funpay_golden_key, settings.funpay_poll_seconds, settings.test_mode)
+    adapter = FunPayAdapter(settings.funpay_golden_key, settings.funpay_poll_seconds,
+                            settings.test_mode, settings.funpay_user_agent)
     valorant = ValorantPlugin(db, settings.valorant_rental_hours * 3600,
                               lot_toggle=adapter.set_lot_active, deliver=adapter.send_order_message,
                               lot_price=adapter.set_lot_price, send_chat=adapter.send_message,

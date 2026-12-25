@@ -50,8 +50,10 @@ def normalize_event(event: Any) -> tuple[str, dict[str, Any]] | None:
 
 
 class FunPayAdapter:
-    def __init__(self, golden_key: str, poll_seconds: int, test_mode: bool):
+    def __init__(self, golden_key: str, poll_seconds: int, test_mode: bool,
+                 user_agent: str = ""):
         self.golden_key, self.poll_seconds, self.test_mode = golden_key, poll_seconds, test_mode
+        self.user_agent = user_agent.strip()
         self.queue: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue()
         self.stop = threading.Event()
         self.thread: threading.Thread | None = None
@@ -81,7 +83,7 @@ class FunPayAdapter:
     def _listen(self) -> None:
         try:
             from FunPayAPI import Account, Runner
-            self.account = Account(self.golden_key).get()
+            self.account = Account(self.golden_key, user_agent=self.user_agent or None).get()
             runner = Runner(self.account)
             self._ready.set()
             for event in runner.listen(requests_delay=self.poll_seconds, ignore_exceptions=True):

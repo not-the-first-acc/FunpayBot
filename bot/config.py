@@ -12,6 +12,7 @@ class Settings:
     admin_id: int
     funpay_golden_key: str
     database_path: Path
+    funpay_user_agent: str = ""
     funpay_poll_seconds: int = 5
     valorant_rental_hours: int = 4
     valorant_account_count: int = 10
@@ -32,6 +33,7 @@ class Settings:
             admin_id=int(os.getenv("TELEGRAM_ADMIN_ID", "0")),
             funpay_golden_key=os.getenv("FUNPAY_GOLDEN_KEY", "").strip(),
             database_path=Path(os.getenv("DATABASE_PATH", "./data/bot.sqlite3")),
+            funpay_user_agent=os.getenv("FUNPAY_USER_AGENT", "").strip(),
             funpay_poll_seconds=max(1, int(os.getenv("FUNPAY_POLL_SECONDS", "5"))),
             valorant_rental_hours=max(1, int(os.getenv("VALORANT_RENTAL_HOURS", "4"))),
             valorant_account_count=max(1, int(os.getenv("VALORANT_ACCOUNT_COUNT", "10"))),
