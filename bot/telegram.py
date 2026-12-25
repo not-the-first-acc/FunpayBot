@@ -160,8 +160,26 @@ def build_router(admin_id: int, db: Database, valorant: ValorantPlugin,
     @router.message(Command("lots"))
     async def lots(message: Message) -> None:
         if not admin(message): return
-        rows = db.all("SELECT a.account_id,a.price,a.status,l.active,l.external_lot_id,l.category_id,l.subcategory_id "
+        rows = db.all("SELECT a.account_id,a.lot_id,a.price,a.status,l.active,l.external_lot_id,l.category_id,l.subcategory_id "
                       "FROM valorant_accounts a JOIN lots l USING(lot_id) ORDER BY account_id")
+        if not test_mode:
+            for row in rows:
+                if not row["external_lot_id"]:
+                    continue
+                try:
+                    fields = await adapter.get_lot(int(row["external_lot_id"]))
+                    if fields is None:
+                        continue
+                    live_price = float(fields.price)
+                    live_active = bool(fields.active)
+                    db.execute("UPDATE valorant_accounts SET price=? WHERE account_id=?",
+                               (live_price, row["account_id"]))
+                    db.execute("UPDATE lots SET price=?,active=? WHERE lot_id=?",
+                               (live_price, int(live_active), row["lot_id"]))
+                except Exception as exc:
+                    log.warning("Could not refresh FunPay lot %s: %s", row["external_lot_id"], exc)
+            rows = db.all("SELECT a.account_id,a.lot_id,a.price,a.status,l.active,l.external_lot_id,l.category_id,l.subcategory_id "
+                          "FROM valorant_accounts a JOIN lots l USING(lot_id) ORDER BY account_id")
         await message.answer("\n".join(f"#{r['account_id']}: {r['price']:.2f}, {r['status']}, "
                                       f"{'вкл' if r['active'] else 'выкл'}, FunPay={r['external_lot_id'] or 'не привязан'}"
                                       for r in rows) or "Лоты не настроены")

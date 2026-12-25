@@ -70,16 +70,28 @@ class PriceDumpService:
         changed: list[str] = []
         for subcategory_id, own_rows in by_subcategory.items():
             ordered, own_lot_ids = await self.market_snapshot(subcategory_id)
+            market_prices = {str(lot["lot_id"]): float(lot["price"]) for lot in ordered}
             for row in own_rows:
-                target = price_dump_target(float(row["price"]), str(row["external_lot_id"]),
-                                           ordered, own_lot_ids, floor, undercut, threshold)
-                if target is None or abs(target - float(row["price"])) < 0.01:
+                external_lot_id = str(row["external_lot_id"])
+                current_price = market_prices.get(external_lot_id)
+                if current_price is None:
+                    log.warning("Linked FunPay lot %s is absent from market snapshot; skipping price dump",
+                                external_lot_id)
                     continue
-                await self.set_price(str(row["external_lot_id"]), target)
+                if abs(current_price - float(row["price"])) >= 0.01:
+                    self.db.execute("UPDATE valorant_accounts SET price=? WHERE account_id=?",
+                                    (current_price, row["account_id"]))
+                    self.db.execute("UPDATE lots SET price=? WHERE lot_id=?",
+                                    (current_price, row["lot_id"]))
+                target = price_dump_target(current_price, external_lot_id,
+                                           ordered, own_lot_ids, floor, undercut, threshold)
+                if target is None or abs(target - current_price) < 0.01:
+                    continue
+                await self.set_price(external_lot_id, target)
                 self.db.execute("UPDATE valorant_accounts SET price=? WHERE account_id=?", (target, row["account_id"]))
                 self.db.execute("UPDATE lots SET price=? WHERE lot_id=?", (target, row["lot_id"]))
-                direction = "поднята" if target > float(row["price"]) else "снижена"
-                details = f"account={row['account_id']} lot={row['external_lot_id']} {row['price']}->{target}"
+                direction = "поднята" if target > current_price else "снижена"
+                details = f"account={row['account_id']} lot={external_lot_id} {current_price}->{target}"
                 self.db.log("INFO", "auto_dump_price_changed", details)
-                changed.append(f"#{row['account_id']}: {row['price']:.2f} → {target:.2f} ₽ ({direction})")
+                changed.append(f"#{row['account_id']}: {current_price:.2f} → {target:.2f} ₽ ({direction})")
         return changed
