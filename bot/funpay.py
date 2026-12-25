@@ -220,7 +220,9 @@ class FunPayAdapter:
         url = urljoin("https://funpay.com/", str(image_url).strip())
         parsed = urlparse(url)
         host = (parsed.hostname or "").lower()
-        if parsed.scheme != "https" or not (host == "funpay.com" or host.endswith(".funpay.com")):
+        allowed_hosts = {"funpay.com", "sfunpay.com"}
+        is_funpay_subdomain = host.endswith(".funpay.com") or host.endswith(".sfunpay.com")
+        if parsed.scheme != "https" or (host not in allowed_hosts and not is_funpay_subdomain):
             raise ValueError("Вложение должно находиться на домене FunPay")
         async with self._operation_lock:
             response = await asyncio.to_thread(
