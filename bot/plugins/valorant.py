@@ -46,6 +46,8 @@ class ValorantPlugin:
         self.send_chat = send_chat
         self.download_image = download_image
         self.send_qr_to_admin = send_qr_to_admin
+        # Optional Waydroid/Riot integration; default is to forward the QR to the admin.
+        self.qr_approver = None
         self._qr_lock = asyncio.Lock()
         self._tasks: dict[int, asyncio.Task] = {}
 
