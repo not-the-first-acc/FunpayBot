@@ -3,6 +3,7 @@ import asyncio
 import logging
 import threading
 import time
+import requests
 from typing import Any
 from urllib.parse import urlparse, parse_qs, quote, urljoin
 
@@ -226,8 +227,12 @@ class FunPayAdapter:
             raise ValueError("Вложение должно находиться на домене FunPay")
         async with self._operation_lock:
             response = await asyncio.to_thread(
-                self.account.method, "get", url, {"accept": "image/*"}, {}, raise_not_200=True
+                requests.get,
+                url,
+                headers={"accept": "image/*", "user-agent": self.account.user_agent or "Mozilla/5.0"},
+                timeout=20,
             )
+            response.raise_for_status()
         content_type = str(getattr(response, "headers", {}).get("Content-Type", "")).split(";", 1)[0].lower()
         content = bytes(getattr(response, "content", b""))
         if not content_type.startswith("image/"):
