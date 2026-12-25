@@ -9,7 +9,7 @@ log = logging.getLogger(__name__)
 class WaydroidQRApprover:
     """Управляет профилями сессий Riot Mobile в Android-контейнере и подтверждает вход по QR."""
 
-    RIOT_PACKAGE = "com.riotgames.mobile.leagueclient"
+    RIOT_PACKAGE = "com.riotgames.mobile.leagueconnect"
     DATA_DIR = f"/data/data/{RIOT_PACKAGE}"
     PROFILES_DIR = "/data/local/tmp/riot_profiles"
 
