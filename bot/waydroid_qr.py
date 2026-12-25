@@ -21,6 +21,7 @@ class WaydroidQRApprover:
         tap_scan: tuple[int, int] = (980, 140),
         tap_confirm: tuple[int, int] = (540, 1550),
         scan_wait_seconds: float = 4.0,
+        tap_ok: tuple[int, int] = (950, 1150),
     ) -> None:
         self.target = f"{waydroid_ip}:5555" if ":" not in waydroid_ip else waydroid_ip
         self.video_device = video_device
@@ -28,6 +29,7 @@ class WaydroidQRApprover:
         self.tap_scan = tap_scan
         self.tap_confirm = tap_confirm
         self.scan_wait_seconds = scan_wait_seconds
+        self.tap_ok = tap_ok
         self._lock = asyncio.Lock()
 
     async def _run(self, *cmd: str, timeout: float = 15.0) -> tuple[int, bytes, bytes]:
@@ -63,7 +65,7 @@ class WaydroidQRApprover:
                 f"find {profile_path} -mindepth 1 -delete && "
                 f"cp -a {self.DATA_DIR}/. {profile_path}/"
             )
-            rc, _, err = await self._run("adb", "-s", self.target, "shell", "sh", "-c", cmd)
+            rc, _, err = await self._run("adb", "-s", self.target, "shell", cmd)
             if rc != 0:
                 raise RuntimeError(f"Не удалось сохранить профиль #{account_id}: {err.decode(errors='ignore')}")
 
@@ -84,7 +86,7 @@ class WaydroidQRApprover:
             f"cp -a {profile_path}/. {self.DATA_DIR}/ && "
             f"chown -R $OWNER {self.DATA_DIR}"
         )
-        rc, _, err = await self._run("adb", "-s", self.target, "shell", "sh", "-c", cmd)
+        rc, _, err = await self._run("adb", "-s", self.target, "shell", cmd)
         if rc != 0:
             raise RuntimeError(f"Ошибка переключения на профиль #{account_id}: {err.decode(errors='ignore')}")
 
@@ -113,8 +115,16 @@ class WaydroidQRApprover:
                     "adb", "-s", self.target, "shell", "monkey",
                     "-p", self.RIOT_PACKAGE, "-c", "android.intent.category.LAUNCHER", "1",
                 )
-                await asyncio.sleep(3.0)
+                await asyncio.sleep(3.5)
 
+                # Закрываем всплывающее окно Google Play Services (кнопка OK)
+                await self._run(
+                    "adb", "-s", self.target, "shell", "input", "tap",
+                    str(self.tap_ok[0]), str(self.tap_ok[1]),
+                )
+                await asyncio.sleep(1.0)
+
+                # Переход на вкладку Профиль (если нужно) и нажатие на сканер QR
                 await self._run(
                     "adb", "-s", self.target, "shell", "input", "tap",
                     str(self.tap_profile[0]), str(self.tap_profile[1]),
