@@ -5,6 +5,7 @@ import tempfile
 
 log = logging.getLogger(__name__)
 
+
 class WaydroidQRApprover:
     """Управляет профилями сессий Riot Mobile в Android-контейнере и подтверждает вход по QR."""
 
@@ -54,7 +55,7 @@ class WaydroidQRApprover:
         await self._run("adb", "connect", self.target)
 
     async def save_profile(self, account_id: int) -> None:
-        """Сохраняет текущую авторизованную сессию Riot Mobile в профиль account_id."""
+        """Сохраняет только данные сессии (shared_prefs, databases, files) без системного кэша."""
         async with self._lock:
             await self._ensure_adb_root()
             await self._run("adb", "-s", self.target, "shell", "am", "force-stop", self.RIOT_PACKAGE)
@@ -62,14 +63,16 @@ class WaydroidQRApprover:
             cmd = (
                 f"mkdir -p {profile_path} && "
                 f"find {profile_path} -mindepth 1 -delete && "
-                f"cp -a {self.DATA_DIR}/. {profile_path}/"
+                f"for d in shared_prefs databases files; do "
+                f"[ -d {self.DATA_DIR}/$d ] && cp -a {self.DATA_DIR}/$d {profile_path}/; "
+                f"done"
             )
             rc, _, err = await self._run("adb", "-s", self.target, "shell", cmd)
             if rc != 0:
                 raise RuntimeError(f"Не удалось сохранить профиль #{account_id}: {err.decode(errors='ignore')}")
 
     async def _switch_profile(self, account_id: int) -> None:
-        """Подменяет папку данных Riot Mobile на сохранённую сессию account_id с восстановлением прав."""
+        """Подменяет только данные сессии без удаления cache/code_cache."""
         profile_path = f"{self.PROFILES_DIR}/acc_{account_id}"
         check_rc, _, _ = await self._run("adb", "-s", self.target, "shell", f"[ -d {profile_path} ]")
         if check_rc != 0:
@@ -81,8 +84,10 @@ class WaydroidQRApprover:
         await self._run("adb", "-s", self.target, "shell", "am", "force-stop", self.RIOT_PACKAGE)
         cmd = (
             f"OWNER=$(stat -c '%u:%g' {self.DATA_DIR}) && "
-            f"find {self.DATA_DIR} -mindepth 1 -delete && "
-            f"cp -a {profile_path}/. {self.DATA_DIR}/ && "
+            f"for d in shared_prefs databases files; do "
+            f"rm -rf {self.DATA_DIR}/$d && "
+            f"[ -d {profile_path}/$d ] && cp -a {profile_path}/$d {self.DATA_DIR}/; "
+            f"done && "
             f"chown -R $OWNER {self.DATA_DIR} && "
             f"restorecon -R {self.DATA_DIR}"
         )
