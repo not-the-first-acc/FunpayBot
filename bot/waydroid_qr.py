@@ -133,10 +133,18 @@ class WaydroidQRApprover:
                 )
                 await asyncio.sleep(1.5)
 
-                rc, screen_bytes, _ = await self._run(
-                    "adb", "-s", self.target, "exec-out", "screencap", "-p"
-                )
-                return screen_bytes if rc == 0 else None
+                await self._run("adb", "-s", self.target, "shell", "screencap", "-p", "/sdcard/result.png")
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp_scr:
+                    scr_path = tmp_scr.name
+                try:
+                    rc, _, _ = await self._run("adb", "-s", self.target, "pull", "/sdcard/result.png", scr_path)
+                    if rc == 0 and os.path.exists(scr_path):
+                        with open(scr_path, "rb") as f:
+                            return f.read()
+                    return None
+                finally:
+                    if os.path.exists(scr_path):
+                        os.remove(scr_path)
             finally:
                 if ffmpeg_proc.returncode is None:
                     ffmpeg_proc.terminate()
