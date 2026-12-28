@@ -5,10 +5,12 @@ import tempfile
 
 log = logging.getLogger(__name__)
 
+
 class WaydroidQRApprover:
     """Управляет профилями Riot Mobile в redroid и подменяет камеру через VCAM (virtual.mp4)."""
 
     RIOT_PACKAGE = "com.riotgames.mobile.leagueconnect"
+    RIOT_ACTIVITY = f"{RIOT_PACKAGE}/.ui.MainActivity"
     DATA_DIR = f"/data/data/{RIOT_PACKAGE}"
     PROFILES_DIR = "/data/local/tmp/riot_profiles"
     VCAM_DIR = "/sdcard/DCIM/Camera1"
@@ -134,10 +136,14 @@ class WaydroidQRApprover:
                 await self._run("adb", "-s", self.target, "shell", "input", "keyevent", "KEYCODE_HOME")
                 await asyncio.sleep(0.5)
 
-                await self._run(
-                    "adb", "-s", self.target, "shell", "monkey",
-                    "-p", self.RIOT_PACKAGE, "-c", "android.intent.category.LAUNCHER", "1",
+                rc_start, _, err_start = await self._run(
+                    "adb", "-s", self.target, "shell",
+                    "am", "start", "-n", self.RIOT_ACTIVITY,
                 )
+                if rc_start != 0:
+                    raise RuntimeError(
+                        f"Не удалось запустить {self.RIOT_ACTIVITY}: {err_start.decode(errors='ignore')}"
+                    )
                 await asyncio.sleep(10.0)
 
                 # Закрываем всплывающее окно Google Play Services (кнопка OK)
