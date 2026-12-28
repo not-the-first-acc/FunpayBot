@@ -5,13 +5,14 @@ import tempfile
 
 log = logging.getLogger(__name__)
 
-
 class WaydroidQRApprover:
-    """Управляет профилями сессий Riot Mobile в Android-контейнере и подтверждает вход по QR."""
+    """Управляет профилями Riot Mobile в redroid и подменяет камеру через VCAM (virtual.mp4)."""
 
     RIOT_PACKAGE = "com.riotgames.mobile.leagueconnect"
     DATA_DIR = f"/data/data/{RIOT_PACKAGE}"
     PROFILES_DIR = "/data/local/tmp/riot_profiles"
+    VCAM_DIR = "/sdcard/DCIM/Camera1"
+    VCAM_VIDEO = f"{VCAM_DIR}/virtual.mp4"
 
     def __init__(
         self,
@@ -32,7 +33,7 @@ class WaydroidQRApprover:
         self.tap_ok = tap_ok
         self._lock = asyncio.Lock()
 
-    async def _run(self, *cmd: str, timeout: float = 15.0) -> tuple[int, bytes, bytes]:
+    async def _run(self, *cmd: str, timeout: float = 20.0) -> tuple[int, bytes, bytes]:
         proc = await asyncio.create_subprocess_exec(
             *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
         )
@@ -96,27 +97,36 @@ class WaydroidQRApprover:
             raise RuntimeError(f"Ошибка переключения на профиль #{account_id}: {err.decode(errors='ignore')}")
 
     async def approve(self, qr_png_bytes: bytes, account_id: int | None = None) -> bytes | None:
-        """Переключает профиль (если передан account_id), сканирует QR и нажимает «Разрешить»."""
+        """Конвертирует QR в virtual.mp4 для VCAM, переключает профиль и подтверждает вход."""
         async with self._lock:
-            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-                tmp.write(qr_png_bytes)
-                qr_path = tmp.name
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp_png:
+                tmp_png.write(qr_png_bytes)
+                qr_png_path = tmp_png.name
 
-            ffmpeg_proc = await asyncio.create_subprocess_exec(
-                "ffmpeg", "-loglevel", "error", "-loop", "1", "-re",
-                "-i", qr_path, "-vf", "scale=640:480", "-f", "v4l2",
-                "-vcodec", "rawvideo", "-pix_fmt", "yuv420p", self.video_device,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-            )
+            with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp_mp4:
+                qr_mp4_path = tmp_mp4.name
 
             try:
-                await asyncio.sleep(0.5)
-                if ffmpeg_proc.returncode is not None:
-                    _, ff_err = await ffmpeg_proc.communicate()
-                    raise RuntimeError(f"FFmpeg не смог открыть {self.video_device}: {ff_err.decode(errors='ignore')}")
+                # Генерируем 2-секундный MP4-ролик 640x480 из картинки QR для модуля VCAM
+                rc_ff, _, err_ff = await self._run(
+                    "ffmpeg", "-y", "-loglevel", "error",
+                    "-loop", "1", "-i", qr_png_path,
+                    "-c:v", "libx264", "-t", "2", "-pix_fmt", "yuv420p",
+                    "-vf", "scale=640:480", qr_mp4_path,
+                )
+                if rc_ff != 0:
+                    raise RuntimeError(f"Ошибка генерации virtual.mp4: {err_ff.decode(errors='ignore')}")
 
                 await self._ensure_adb_root()
+
+                # Загружаем видео с QR-кодом в папку перехвата VCAM внутри Android
+                await self._run("adb", "-s", self.target, "shell", f"mkdir -p {self.VCAM_DIR}")
+                rc_push, _, err_push = await self._run(
+                    "adb", "-s", self.target, "push", qr_mp4_path, self.VCAM_VIDEO
+                )
+                if rc_push != 0:
+                    raise RuntimeError(f"Не удалось загрузить virtual.mp4 в Android: {err_push.decode(errors='ignore')}")
+
                 if account_id is not None:
                     await self._switch_profile(account_id)
 
@@ -164,11 +174,6 @@ class WaydroidQRApprover:
                     if os.path.exists(scr_path):
                         os.remove(scr_path)
             finally:
-                if ffmpeg_proc.returncode is None:
-                    ffmpeg_proc.terminate()
-                    try:
-                        await asyncio.wait_for(ffmpeg_proc.wait(), timeout=2.0)
-                    except asyncio.TimeoutError:
-                        ffmpeg_proc.kill()
-                if os.path.exists(qr_path):
-                    os.remove(qr_path)
+                for p in (qr_png_path, qr_mp4_path):
+                    if os.path.exists(p):
+                        os.remove(p)
