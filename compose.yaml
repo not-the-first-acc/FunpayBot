@@ -1,6 +1,6 @@
 services:
   android:
-    image: redroid/redroid:12.0.0_ndk_magisk
+    image: redroid/redroid:12.0.0_houdini_magisk
     restart: unless-stopped
     privileged: true
     volumes:
